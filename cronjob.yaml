@@ -3,19 +3,33 @@ kind: CronJob
 metadata:
   name: backup-verifier-job
   namespace: backup-system
+  labels:
+    app.kubernetes.io/name: backup-verifier
+    app.kubernetes.io/component: verifier
 spec:
   schedule: "0 2 * * *" # Runs every night at 2:00 AM
   concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
       template:
         spec:
+          automountServiceAccountToken: false
           containers:
           - name: verifier
             image: dpanev/backup-verifier:latest
             imagePullPolicy: Always
-            command: ["backup-verifier", "--config", "/app/targets.yaml", "--sandbox", "/tmp/sandbox"]
+            command: [ "backup-verifier", "--config", "/app/targets.yaml", "--sandbox", "/tmp/sandbox" ]
             env:
+            - name: HOME
+              value: /tmp
+            - name: RESTIC_CACHE_DIR
+              value: /tmp/sandbox/.cache
             - name: RESTIC_PASSWORD_PORTAL
               valueFrom:
                 secretKeyRef:
@@ -29,7 +43,22 @@ spec:
               mountPath: /tmp/sandbox
             - name: backup-storage
               mountPath: /mnt
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                cpu: "1"
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ "ALL" ]
+              readOnlyRootFilesystem: true
+              seccompProfile:
+                type: RuntimeDefault
           restartPolicy: OnFailure
+          terminationGracePeriodSeconds: 30
           volumes:
           - name: config-volume
             configMap:
@@ -39,3 +68,4 @@ spec:
           - name: backup-storage
             hostPath:
               path: /mnt
+              type: Directory

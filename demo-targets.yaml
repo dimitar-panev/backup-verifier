@@ -1,0 +1,8 @@
+version: "1.0"
+targets:
+- name: "demo_portal"
+  type: "restic"
+  repo_path: "/tmp/bv-demo-repo"
+  password_env: "RESTIC_PASSWORD_DEMO"
+  max_rpo_hours: 24
+  expected_file: "app-data/system-state/verification-key.txt"

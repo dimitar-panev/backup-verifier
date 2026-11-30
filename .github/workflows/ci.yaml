@@ -6,8 +6,11 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-push:
+  quality:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -21,20 +24,38 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ruff
+          pip install ".[dev]"
 
       - name: Lint with Ruff
         run: ruff check .
 
+      - name: Run tests
+        run: pytest
+
+  container:
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Log in to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+      - name: Build container
+        uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/backup-verifier:latest
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME || 'dpanev' }}/backup-verifier:${{ github.sha }}
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/backup-verifier:latest', secrets.DOCKERHUB_USERNAME || 'dpanev') || '' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

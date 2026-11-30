@@ -1,37 +1,147 @@
-# Info before starting
-- This whole repo is part of my SAP Mentorship program that will be 3 months long in total so I will be contributing quite often. During those 3 months every week I will have a meet with my mentor where we will be discussing my work, what I have done, any questions that I have and problems that I have stumbled upon between every week. My mentor is I.CH.
+# Automated Backup Verifier
 
-# What the Tool Does
-- Every night, Backup Verifier automatically executes a 7-step verification pipeline:
-- Finds the newest backup (restic snapshot or PostgreSQL database dump).
-- Checks backup age (RPO) to ensure it is recent enough.
-- Checks file integrity to confirm the backup archive is not damaged.
-- Restores into a sandbox (an isolated temporary directory/volume).
-- Verifies real data inside the sandbox (e.g., checks that specific files exist or queries a temporary PostgreSQL database to verify tables contain rows).
-- Measures restore duration (RTO) from start to finish.
-- Reports OK or FAILED, exporting metrics to a dashboard and sending an email notification via Postfix if a check fails.
+> **Project Context:** This repository is part of a 3-month **SAP Mentorship Program** (mentored by **I.CH.**). It is actively developed week by week with regular architectural reviews, iterative improvements, and production-grade DevOps practices.
 
-# I Decided to track the most important stuff by with two important metrics:
-RPO (Recovery Point Objective): How much data could be lost (measured by the age of the newest backup).
-RTO (Recovery Time Objective): How long it takes to recover (measured by total restore duration).
+An untested backup is not a backup. **Backup Verifier** is an automated, Kubernetes-native verification tool that goes beyond checking whether a backup file exists—it verifies freshness (RPO), checks cryptographic integrity, restores snapshots into an isolated ephemeral sandbox, validates actual file/database contents (catching silent failures like 0-byte dumps), and measures recovery speed (RTO).
 
-# The project is bult across three layers
-- The Tool: A Python 3.12 CLI application that performs the 7-step verification locally or in a container.
-- The Automation: Containerized with Docker, tested and scanned via GitHub Actions CI/CD, and scheduled nightly in Kubernetes via GitOps (ArgoCD).
-- The Eyes (Observability): Metrics exported to Prometheus & Grafana, with failure alerts routed through Alertmanager and Postfix (SMTP).
+---
 
-# The full stack that I am planning to use is this:
+## Architecture Overview
 
-|        Category       |                       Tools & Technologies                       |
-|:---------------------:|:----------------------------------------------------------------:|
-| Workspace             | Git, GitHub, VS Code                                             |
-| Core Application      | Python 3.12, Typer, Pydantic, PyYAML, psycopg, prometheus-client |
-| Backup Targets        | restic, PostgreSQL                                               |
-| Testing & Quality     | pytest, ruff, Intentionally Broken Backups                       |
-| Containers            | Docker (via OrbStack), Docker Hub                                |
-| CI/CD & Security      | GitHub Actions, Gitleaks, Trivy, Syft (SBOM)                     |
-| Kubernetes            | Kubernetes (k3d), kubectl, k9s                                   |
-| Deployment & GitOps   | Helm, ArgoCD, Sealed Secrets, Terraform (optional)               |
-| Monitoring & Alerting | Pushgateway, Prometheus, Grafana, Alertmanager, Postfix (Email)  |
-| Documentation         | Markdown, Mermaid, MkDocs (GitHub Pages)                         |
+The system is intentionally decoupled into **three isolated environments**. The Production Server and the Verifier never communicate directly; they only meet at the Storage Vault:
 
+1. **Production Server (The Creator):** Runs `restic` on a schedule to encrypt and push snapshots to the Storage Vault. It has no knowledge of the verifier.
+2. **Storage Vault (NAS / S3):** Passive, decoupled storage holding encrypted snapshots (NFS for local/demo setups; S3 over HTTPS with Read-Only IAM roles and Object Lock in enterprise production).
+3. **Kubernetes Cluster (The Verifier):** Runs a nightly `CronJob` that pulls the latest snapshot into an ephemeral `emptyDir` sandbox, executes the verification pipeline, reports metrics, and immediately wipes the sandbox upon completion.
+
+### Built Across Three Layers
+* **The Tool:** A Python 3.12 CLI (`backup-verifier`) built with Typer, Pydantic, and Loguru that runs the 7-step verification pipeline locally or inside a container.
+* **The Automation:** Containerized with Docker, linted/tested/built via GitHub Actions CI/CD, and deployed as a hardened Kubernetes `CronJob` (moving to Helm and ArgoCD GitOps).
+* **The Eyes (Observability):** Exports verification status, RPO, and RTO metrics to Prometheus & Grafana, with failure alerts routed through Alertmanager and email (Postfix/SMTP).
+
+---
+
+## The 7-Step Verification Pipeline
+
+Every night (default `02:00`), Backup Verifier runs the following checks for each target defined in `targets.yaml`:
+
+1. **Discover Snapshot:** Queries the repository for the newest backup (`restic` snapshot or PostgreSQL dump).
+2. **Check Freshness (RPO):** Calculates the age of the latest snapshot in UTC and fails if it exceeds `max_rpo_hours`.
+3. **Verify Integrity:** Runs `restic check` to validate cryptographic hashes and detect bit-rot or corrupted chunks in the Storage Vault.
+4. **Restore to Sandbox:** Extracts the latest snapshot into an isolated, temporary `emptyDir` sandbox directory.
+5. **Validate Real Data:** Confirms the expected file exists, is non-empty (> 0 bytes), and contains valid data (or queries a temporary PostgreSQL instance to verify table rows).
+6. **Measure Recovery Speed (RTO):** Times the end-to-end restore process in seconds.
+7. **Report & Cleanup:** Logs the final `OK` / `FAILED` status, exits with the appropriate status code (`0` or `1`), exports metrics, and lets Kubernetes destroy the ephemeral sandbox.
+
+---
+
+## Key Metrics Tracked
+
+* **RPO (Recovery Point Objective):** How much data could be lost in a disaster, measured by the age of the newest verified backup.
+* **RTO (Recovery Time Objective):** How long it takes to recover, measured by the total duration of the sandbox restore.
+
+---
+
+## Security & Resilience Design
+
+* **Read-Only Container Root:** The Kubernetes `CronJob` enforces `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and `seccompProfile: RuntimeDefault`.
+* **Ephemeral Storage Lifecycle:** Restores happen inside a Pod-scoped `emptyDir` volume (`/tmp/sandbox`), preventing long-term disk bloat on worker nodes.
+* **Outbound-Only Model:** The verifier requires zero inbound ports; it only initiates outbound reads against the Storage Vault.
+* **Secret Isolation:** Repository passwords are injected at runtime via environment variables backed by Kubernetes Secrets (never hardcoded in `targets.yaml`).
+
+---
+
+## Configuration (`targets.yaml`)
+
+Targets are defined declaratively and validated at startup using Pydantic:
+
+```yaml
+version: "1.0"
+targets:
+  - name: "prod_customer_portal"
+    type: "restic"
+    repo_path: "/mnt/nfs_backups/customer_portal_prod"
+    password_env: "RESTIC_PASSWORD_PORTAL"
+    max_rpo_hours: 24
+    expected_file: "app-data/system-state/verification-key.txt"
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+* Python 3.12+
+* `restic` installed locally (`brew install restic` on macOS)
+* Docker (e.g., via OrbStack) for containerized runs
+
+### 1. Run Locally (Demo Mode)
+```bash
+# Create and activate a virtual environment
+python3.12 -m venv .venv
+source .venv/bin/activate
+
+# Install package with dev dependencies
+pip install -e ".[dev]"
+
+# Initialize a temporary demo restic repository
+export RESTIC_PASSWORD_DEMO="demo123"
+restic -r /tmp/bv-demo-repo init
+mkdir -p app-data/system-state
+echo "valid-backup-data" > app-data/system-state/verification-key.txt
+restic -r /tmp/bv-demo-repo backup app-data/system-state/verification-key.txt
+
+# Run the verifier
+backup-verifier --config demo-targets.yaml --sandbox /tmp/bv-sandbox
+```
+
+### 2. Run Linting & Tests
+```bash
+ruff check .
+pytest
+```
+
+### 3. Run with Docker (Read-Only Simulation)
+```bash
+docker build -t backup-verifier:local .
+
+docker run --rm \
+  --read-only \
+  --tmpfs /tmp/sandbox \
+  -e HOME=/tmp \
+  -e RESTIC_CACHE_DIR=/tmp/sandbox/.cache \
+  -e RESTIC_PASSWORD_DEMO="demo123" \
+  -v "$(pwd)/demo-targets.yaml:/app/targets.yaml:ro" \
+  -v "/tmp/bv-demo-repo:/tmp/bv-demo-repo:ro" \
+  backup-verifier:local --config /app/targets.yaml --sandbox /tmp/sandbox
+```
+
+---
+
+## Tech Stack
+
+| Category | Tools & Technologies |
+| :--- | :--- |
+| **Workspace** | Git, GitHub, VS Code |
+| **Core Application** | Python 3.12, Typer, Pydantic, PyYAML, Loguru, `psycopg`, `prometheus-client` |
+| **Backup Targets** | `restic`, PostgreSQL |
+| **Testing & Quality** | `pytest`, `ruff`, Intentionally Broken Backup Scenarios |
+| **Containers** | Docker (via OrbStack), Docker Hub (`dpanev/backup-verifier`) |
+| **CI/CD & Security** | GitHub Actions, Gitleaks, Trivy, Syft (SBOM) |
+| **Kubernetes** | Kubernetes (`k3d`), `kubectl`, `k9s` |
+| **Deployment & GitOps** | Helm, ArgoCD, Sealed Secrets, Terraform (optional) |
+| **Monitoring & Alerting** | Pushgateway, Prometheus, Grafana, Alertmanager, Postfix (Email) |
+| **Documentation** | Markdown, Mermaid, MkDocs (GitHub Pages) |
+
+---
+
+## Project Progress
+
+- [x] Core Python CLI (`typer`, `pydantic`, `loguru`) with RPO, integrity, restore, non-empty content, and RTO checks
+- [x] Unit tests (`pytest`) and linting (`ruff`)
+- [x] Containerization (`Dockerfile`) and GitHub Actions CI/CD pipeline to Docker Hub
+- [x] Hardened Kubernetes `CronJob` manifest
+- [ ] Package manifests into a Helm Chart
+- [ ] GitOps deployment with ArgoCD & Sealed Secrets
+- [ ] PostgreSQL restore & row-count validation target
+- [ ] Prometheus Pushgateway metrics, Grafana dashboard, and Alertmanager notifications

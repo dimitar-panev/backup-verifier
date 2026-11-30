@@ -1,4 +1,3 @@
-cat << 'EOF' > .gitignore
 # Python virtual environment & caches
 .venv/
 __pycache__/
@@ -13,4 +12,6 @@ dist/
 .DS_Store
 
 # Local test backups & sandboxes
-EOF
+mnt/
+sandbox-restore/
+app-data/
