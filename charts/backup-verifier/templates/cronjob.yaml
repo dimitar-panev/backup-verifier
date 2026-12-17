@@ -1,0 +1,76 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "backup-verifier.fullname" . }}-job
+  labels:
+    {{- include "backup-verifier.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: {{ .Values.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ .Values.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.backoffLimit }}
+      activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ .Values.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "backup-verifier.labels" . | nindent 12 }}
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: verifier
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - backup-verifier
+                - --config
+                - /app/targets.yaml
+                - --sandbox
+                - {{ .Values.sandboxPath | quote }}
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: RESTIC_CACHE_DIR
+                  value: "{{ .Values.sandboxPath }}/.cache"
+                {{- range .Values.secret.env }}
+                - name: {{ .name }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "backup-verifier.secretName" $ }}
+                      key: {{ .key }}
+                {{- end }}
+              volumeMounts:
+                - name: config-volume
+                  mountPath: /app/targets.yaml
+                  subPath: targets.yaml
+                  readOnly: true
+                - name: sandbox-volume
+                  mountPath: {{ .Values.sandboxPath }}
+                - name: backup-storage
+                  mountPath: {{ .Values.storage.mountPath }}
+                  readOnly: {{ .Values.storage.readOnly }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+          restartPolicy: OnFailure
+          terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+          volumes:
+            - name: config-volume
+              configMap:
+                name: {{ include "backup-verifier.fullname" . }}-config
+            - name: sandbox-volume
+              emptyDir: {}
+            - name: backup-storage
+              {{- if eq .Values.storage.type "pvc" }}
+              persistentVolumeClaim:
+                claimName: {{ required "storage.existingClaim is required when storage.type is pvc" .Values.storage.existingClaim }}
+              {{- else }}
+              hostPath:
+                path: {{ .Values.storage.hostPath.path }}
+                type: {{ .Values.storage.hostPath.type }}
+              {{- end }}

@@ -16,7 +16,7 @@ The system is intentionally decoupled into **three isolated environments**. The 
 
 ### Built Across Three Layers
 * **The Tool:** A Python 3.12 CLI (`backup-verifier`) built with Typer, Pydantic, and Loguru that runs the 7-step verification pipeline locally or inside a container.
-* **The Automation:** Containerized with Docker, linted/tested/built via GitHub Actions CI/CD, and deployed as a hardened Kubernetes `CronJob` (moving to Helm and ArgoCD GitOps).
+* **The Automation:** Containerized with Docker, linted/tested/built via GitHub Actions CI/CD, and packaged as a hardened Kubernetes `CronJob` Helm Chart (moving to ArgoCD GitOps).
 * **The Eyes (Observability):** Exports verification status, RPO, and RTO metrics to Prometheus & Grafana, with failure alerts routed through Alertmanager and email (Postfix/SMTP).
 
 ---
@@ -44,7 +44,7 @@ Every night (default `02:00`), Backup Verifier runs the following checks for eac
 
 ## Security & Resilience Design
 
-* **Read-Only Container Root:** The Kubernetes `CronJob` enforces `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and `seccompProfile: RuntimeDefault`.
+* **Read-Only Container Root & Vault Mount:** The Kubernetes `CronJob` enforces `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `seccompProfile: RuntimeDefault`, mounts the backup storage volume `readOnly: true`, and runs `restic` with `--no-lock` so the verifier can never mutate production backups.
 * **Ephemeral Storage Lifecycle:** Restores happen inside a Pod-scoped `emptyDir` volume (`/tmp/sandbox`), preventing long-term disk bloat on worker nodes.
 * **Outbound-Only Model:** The verifier requires zero inbound ports; it only initiates outbound reads against the Storage Vault.
 * **Secret Isolation:** Repository passwords are injected at runtime via environment variables backed by Kubernetes Secrets (never hardcoded in `targets.yaml`).
@@ -72,8 +72,8 @@ targets:
 
 ### Prerequisites
 * Python 3.12+
-* `restic` installed locally (`brew install restic` on macOS)
-* Docker (e.g., via OrbStack) for containerized runs
+* `restic` installed locally (`brew install restic` on macOS, `winget install restic.restic` on Windows)
+* Docker & Kubernetes (e.g., via Rancher Desktop or OrbStack + `k3d`) and `helm` for containerized/cluster runs
 
 ### 1. Run Locally (Demo Mode)
 ```bash
@@ -117,6 +117,26 @@ docker run --rm \
   backup-verifier:local --config /app/targets.yaml --sandbox /tmp/sandbox
 ```
 
+### 4. Deploy to Kubernetes with Helm
+```bash
+# Lint and preview rendered Kubernetes manifests
+helm lint charts/backup-verifier
+helm template backup-verifier charts/backup-verifier
+
+# Create the credentials secret (or manage via Sealed Secrets in GitOps)
+kubectl create namespace backup-system
+kubectl -n backup-system create secret generic restic-credentials \
+  --from-literal=password="YOUR_RESTIC_PASSWORD"
+
+# Install or upgrade the CronJob + ConfigMap
+helm upgrade --install backup-verifier charts/backup-verifier \
+  --namespace backup-system
+
+# Trigger a manual test run immediately and stream its logs
+kubectl create job --from=cronjob/backup-verifier-job manual-test -n backup-system
+kubectl logs job/manual-test -n backup-system -f
+```
+
 ---
 
 ## Tech Stack
@@ -142,7 +162,7 @@ docker run --rm \
 - [x] Unit tests (`pytest`) and linting (`ruff`)
 - [x] Containerization (`Dockerfile`) and GitHub Actions CI/CD pipeline to Docker Hub
 - [x] Hardened Kubernetes `CronJob` manifest
-- [ ] Package manifests into a Helm Chart
+- [x] Package manifests into a Helm Chart (`charts/backup-verifier`)
 - [ ] GitOps deployment with ArgoCD & Sealed Secrets
 - [ ] PostgreSQL restore & row-count validation target
 - [ ] Prometheus Pushgateway metrics, Grafana dashboard, and Alertmanager notifications

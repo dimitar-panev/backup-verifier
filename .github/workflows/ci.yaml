@@ -32,6 +32,9 @@ jobs:
       - name: Run tests
         run: pytest
 
+      - name: Lint Helm chart
+        run: helm lint charts/backup-verifier
+
   container:
     needs: quality
     runs-on: ubuntu-latest

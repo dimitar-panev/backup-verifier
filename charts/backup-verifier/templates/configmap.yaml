@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "backup-verifier.fullname" . }}-config
+  labels:
+    {{- include "backup-verifier.labels" . | nindent 4 }}
+data:
+  targets.yaml: |
+    {{- toYaml .Values.config | nindent 4 }}
