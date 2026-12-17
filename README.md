@@ -86,6 +86,7 @@ pip install -e ".[dev]"
 
 # Initialize a temporary demo restic repository
 export RESTIC_PASSWORD_DEMO="demo123"
+export RESTIC_PASSWORD="$RESTIC_PASSWORD_DEMO"
 restic -r /tmp/bv-demo-repo init
 mkdir -p app-data/system-state
 echo "valid-backup-data" > app-data/system-state/verification-key.txt

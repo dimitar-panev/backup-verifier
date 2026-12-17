@@ -54,7 +54,8 @@ def run(
             if not success:
                 success_all = False
         else:
-            logger.warning(f"Target type '{target.type}' is not supported yet.")
+            logger.error(f"Target type '{target.type}' is not supported yet.")
+            success_all = False
 
     if not success_all:
         logger.error("Some backup verifications FAILED.")
