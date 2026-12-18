@@ -4,8 +4,8 @@ image:
   tag: "local"
   pullPolicy: IfNotPresent
 
-job:
-  activeDeadlineSeconds: 600
+backoffLimit: 0
+activeDeadlineSeconds: 600
 
 securityContext:
   readOnlyRootFilesystem: true
@@ -19,20 +19,21 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 
-secrets:
-  existingSecret: "restic-secrets"
+secret:
+  create: false
+  existingSecret: restic-secrets
   env:
     - name: RESTIC_PASSWORD_DEMO
       key: RESTIC_PASSWORD_DEMO
 
 storage:
   mountPath: "/mnt/vault"
-  readOnly: false
-  type: "hostPath"
+  readOnly: true
+  type: hostPath
   hostPath:
     # Adjust this path if you clone the repo in a different directory
     path: "/Users/dpanev/Documents/Code/backup-verifier/k8s-demo-repo"
-    type: "Directory"
+    type: Directory
 
 config:
   version: "1.0"

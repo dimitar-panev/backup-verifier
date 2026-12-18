@@ -1,14 +1,14 @@
 Backup Verifier has been installed!
 
-CronJob:   {{ include "backup-verifier.fullname" . }}
+CronJob:   {{ include "backup-verifier.fullname" . }}-job
 Namespace: {{ .Release.Namespace }}
 Schedule:  {{ .Values.schedule }}
 
 Trigger a manual verification run right now:
-  kubectl create job --from=cronjob/{{ include "backup-verifier.fullname" . }} manual-run-1 -n {{ .Release.Namespace }}
+  kubectl create job --from=cronjob/{{ include "backup-verifier.fullname" . }}-job manual-run-1 -n {{ .Release.Namespace }}
 
 Watch logs:
   kubectl logs -l job-name=manual-run-1 -n {{ .Release.Namespace }} -f
 
 Or in k9s:
-  Type :helm to view this release, or :cj and press 't' on {{ include "backup-verifier.fullname" . }} to trigger a run.
+  Type :helm to view this release, or :cj and press 't' on {{ include "backup-verifier.fullname" . }}-job to trigger a run.
