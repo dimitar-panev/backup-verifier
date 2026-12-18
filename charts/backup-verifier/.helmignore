@@ -1,10 +1,9 @@
 .DS_Store
 .git/
 .gitignore
+.venv/
 *.swp
 *.bak
 *.tmp
 *.orig
 *~
-.idea/
-.vscode/

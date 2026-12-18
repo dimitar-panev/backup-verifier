@@ -6,4 +6,4 @@ metadata:
     {{- include "backup-verifier.labels" . | nindent 4 }}
 data:
   targets.yaml: |
-    {{- .Values.config | toYaml | nindent 4 }}
+    {{- toYaml .Values.config | nindent 4 }}

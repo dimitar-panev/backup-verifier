@@ -1,25 +1,20 @@
-nameOverride: ""
-fullnameOverride: ""
-
 image:
   repository: dpanev/backup-verifier
   tag: "latest"
-  pullPolicy: IfNotPresent
+  pullPolicy: Always
 
-schedule: "0 2 * * *"
+schedule: "0 2 * * *" # Runs every night at 2:00 AM
 concurrencyPolicy: Forbid
 startingDeadlineSeconds: 900
 successfulJobsHistoryLimit: 3
 failedJobsHistoryLimit: 3
+backoffLimit: 2
+activeDeadlineSeconds: 3600
+ttlSecondsAfterFinished: 86400
+restartPolicy: Never
+terminationGracePeriodSeconds: 30
 
-automountServiceAccountToken: false
-
-job:
-  backoffLimit: 0
-  activeDeadlineSeconds: 3600
-  ttlSecondsAfterFinished: 86400
-  restartPolicy: Never
-  terminationGracePeriodSeconds: 30
+sandboxPath: /tmp/sandbox
 
 resources:
   requests:
@@ -30,43 +25,42 @@ resources:
     memory: 1Gi
 
 securityContext:
-  readOnlyRootFilesystem: true
   allowPrivilegeEscalation: false
   capabilities:
     drop:
       - ALL
+  readOnlyRootFilesystem: true
   seccompProfile:
     type: RuntimeDefault
 
-# Passwords are NEVER stored in values.yaml; reference an existing Kubernetes Secret.
-secrets:
-  existingSecret: "restic-credentials"
+# In production, keep create: false and manage the Secret via Sealed Secrets or kubectl.
+# For quick local testing, set create: true and pass --set secret.data.password=...
+secret:
+  create: false
+  existingSecret: restic-credentials
   env:
     - name: RESTIC_PASSWORD_PORTAL
       key: password
+  data: {}
 
-sandbox:
-  mountPath: "/tmp/sandbox"
-  sizeLimit: ""
-
+# Backup storage mount (read-only by default, supported by --no-lock in backup-verifier).
+# Set type to "pvc" and specify existingClaim for PersistentVolumeClaim-backed vaults.
 storage:
-  mountPath: "/mnt/vault"
-  readOnly: false
-  # Supported types: "hostPath" or "pvc"
-  type: "hostPath"
+  mountPath: /mnt
+  readOnly: true
+  type: hostPath
   hostPath:
-    path: "/mnt"
-    type: "Directory"
-  persistentVolumeClaim:
-    claimName: ""
+    path: /mnt
+    type: Directory
+  existingClaim: ""
 
-# Rendered into /app/targets.yaml via ConfigMap
+# Rendered into targets.yaml inside the verifier ConfigMap
 config:
   version: "1.0"
   targets:
     - name: "prod_customer_portal"
       type: "restic"
-      repo_path: "/mnt/vault/customer_portal_prod"
+      repo_path: "/mnt/nfs_backups/customer_portal_prod"
       password_env: "RESTIC_PASSWORD_PORTAL"
       max_rpo_hours: 24
       expected_file: "app-data/system-state/verification-key.txt"

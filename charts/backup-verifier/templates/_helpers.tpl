@@ -22,29 +22,24 @@ Create a default fully qualified app name.
 {{- end }}
 
 {{/*
-Create chart name and version as used by the chart label.
-*/}}
-{{- define "backup-verifier.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-{{/*
 Common labels
 */}}
 {{- define "backup-verifier.labels" -}}
-helm.sh/chart: {{ include "backup-verifier.chart" . }}
-{{ include "backup-verifier.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
-app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+app.kubernetes.io/name: {{ include "backup-verifier.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: verifier
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
-Selector labels
+Resolve the Secret name to mount credentials from.
 */}}
-{{- define "backup-verifier.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "backup-verifier.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+{{- define "backup-verifier.secretName" -}}
+{{- if .Values.secret.create }}
+{{- printf "%s-credentials" (include "backup-verifier.fullname" .) }}
+{{- else }}
+{{- .Values.secret.existingSecret }}
+{{- end }}
 {{- end }}

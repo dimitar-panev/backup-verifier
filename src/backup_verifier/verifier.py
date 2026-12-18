@@ -56,7 +56,7 @@ def run_restic_check(
         # Step 1: List snapshots to find the newest
         logger.info(f"Step 1: Checking restic snapshots using {restic_bin}...")
         result = subprocess.run(
-            [restic_bin, "--no-cache", "snapshots", "--json"],
+            [restic_bin, "--no-cache", "--no-lock", "snapshots", "--json"],
             env=env,
             capture_output=True,
             text=True,
@@ -87,7 +87,7 @@ def run_restic_check(
         # Step 3: Check file integrity of the backup
         logger.info("Step 3: Checking restic repository integrity...")
         subprocess.run(
-            [restic_bin, "--no-cache", "check"],
+            [restic_bin, "--no-cache", "--no-lock", "check"],
             env=env,
             capture_output=True,
             text=True,
@@ -107,7 +107,7 @@ def run_restic_check(
 
         start_time = time.time()
         subprocess.run(
-            [restic_bin, "--no-cache", "restore", "latest", "--target", str(sandbox_path)],
+            [restic_bin, "--no-cache", "--no-lock", "restore", "latest", "--target", str(sandbox_path)],
             env=env,
             capture_output=True,
             text=True,
