@@ -57,7 +57,7 @@ spec:
                 {{- toYaml .Values.resources | nindent 16 }}
               securityContext:
                 {{- toYaml .Values.securityContext | nindent 16 }}
-          restartPolicy: OnFailure
+          restartPolicy: {{ .Values.restartPolicy }}
           terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
           volumes:
             - name: config-volume

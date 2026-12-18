@@ -11,6 +11,7 @@ failedJobsHistoryLimit: 3
 backoffLimit: 2
 activeDeadlineSeconds: 3600
 ttlSecondsAfterFinished: 86400
+restartPolicy: Never
 terminationGracePeriodSeconds: 30
 
 sandboxPath: /tmp/sandbox
