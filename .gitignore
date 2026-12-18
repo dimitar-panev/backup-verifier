@@ -15,3 +15,5 @@ dist/
 mnt/
 sandbox-restore/
 app-data/
+k8s-demo-repo/
+

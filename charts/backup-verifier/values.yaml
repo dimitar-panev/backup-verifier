@@ -1,0 +1,72 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: dpanev/backup-verifier
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+schedule: "0 2 * * *"
+concurrencyPolicy: Forbid
+startingDeadlineSeconds: 900
+successfulJobsHistoryLimit: 3
+failedJobsHistoryLimit: 3
+
+automountServiceAccountToken: false
+
+job:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# Passwords are NEVER stored in values.yaml; reference an existing Kubernetes Secret.
+secrets:
+  existingSecret: "restic-credentials"
+  env:
+    - name: RESTIC_PASSWORD_PORTAL
+      key: password
+
+sandbox:
+  mountPath: "/tmp/sandbox"
+  sizeLimit: ""
+
+storage:
+  mountPath: "/mnt/vault"
+  readOnly: false
+  # Supported types: "hostPath" or "pvc"
+  type: "hostPath"
+  hostPath:
+    path: "/mnt"
+    type: "Directory"
+  persistentVolumeClaim:
+    claimName: ""
+
+# Rendered into /app/targets.yaml via ConfigMap
+config:
+  version: "1.0"
+  targets:
+    - name: "prod_customer_portal"
+      type: "restic"
+      repo_path: "/mnt/vault/customer_portal_prod"
+      password_env: "RESTIC_PASSWORD_PORTAL"
+      max_rpo_hours: 24
+      expected_file: "app-data/system-state/verification-key.txt"

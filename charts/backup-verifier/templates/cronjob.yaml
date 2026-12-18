@@ -1,0 +1,88 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "backup-verifier.fullname" . }}
+  labels:
+    {{- include "backup-verifier.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: {{ .Values.concurrencyPolicy }}
+  {{- if .Values.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ .Values.startingDeadlineSeconds }}
+  {{- end }}
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.job.backoffLimit }}
+      activeDeadlineSeconds: {{ .Values.job.activeDeadlineSeconds }}
+      {{- if .Values.job.ttlSecondsAfterFinished }}
+      ttlSecondsAfterFinished: {{ .Values.job.ttlSecondsAfterFinished }}
+      {{- end }}
+      template:
+        metadata:
+          labels:
+            {{- include "backup-verifier.selectorLabels" . | nindent 12 }}
+          annotations:
+            checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        spec:
+          automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+          restartPolicy: {{ .Values.job.restartPolicy }}
+          terminationGracePeriodSeconds: {{ .Values.job.terminationGracePeriodSeconds }}
+          containers:
+            - name: verifier
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - "--config"
+                - "/app/targets.yaml"
+                - "--sandbox"
+                - {{ .Values.sandbox.mountPath | quote }}
+              env:
+                - name: HOME
+                  value: "/tmp"
+                - name: RESTIC_CACHE_DIR
+                  value: "{{ .Values.sandbox.mountPath }}/.cache"
+                {{- range .Values.secrets.env }}
+                - name: {{ .name }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.secrets.existingSecret }}
+                      key: {{ .key }}
+                {{- end }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              volumeMounts:
+                - name: config-vol
+                  mountPath: /app/targets.yaml
+                  subPath: targets.yaml
+                  readOnly: true
+                - name: sandbox-vol
+                  mountPath: {{ .Values.sandbox.mountPath }}
+                - name: vault-vol
+                  mountPath: {{ .Values.storage.mountPath }}
+                  {{- if .Values.storage.readOnly }}
+                  readOnly: true
+                  {{- end }}
+          volumes:
+            - name: config-vol
+              configMap:
+                name: {{ include "backup-verifier.fullname" . }}-config
+            - name: sandbox-vol
+              {{- if .Values.sandbox.sizeLimit }}
+              emptyDir:
+                sizeLimit: {{ .Values.sandbox.sizeLimit }}
+              {{- else }}
+              emptyDir: {}
+              {{- end }}
+            - name: vault-vol
+              {{- if eq .Values.storage.type "pvc" }}
+              persistentVolumeClaim:
+                claimName: {{ .Values.storage.persistentVolumeClaim.claimName }}
+              {{- else }}
+              hostPath:
+                path: {{ .Values.storage.hostPath.path }}
+                type: {{ .Values.storage.hostPath.type }}
+              {{- end }}

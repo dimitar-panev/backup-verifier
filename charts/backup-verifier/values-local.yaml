@@ -1,0 +1,45 @@
+# Local OrbStack override for macOS development
+image:
+  repository: backup-verifier
+  tag: "local"
+  pullPolicy: IfNotPresent
+
+job:
+  activeDeadlineSeconds: 600
+
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+    add:
+      - CHOWN
+      - FOWNER
+  seccompProfile:
+    type: RuntimeDefault
+
+secrets:
+  existingSecret: "restic-secrets"
+  env:
+    - name: RESTIC_PASSWORD_DEMO
+      key: RESTIC_PASSWORD_DEMO
+
+storage:
+  mountPath: "/mnt/vault"
+  readOnly: false
+  type: "hostPath"
+  hostPath:
+    # Adjust this path if you clone the repo in a different directory
+    path: "/Users/dpanev/Documents/Code/backup-verifier/k8s-demo-repo"
+    type: "Directory"
+
+config:
+  version: "1.0"
+  targets:
+    - name: "demo_portal"
+      type: "restic"
+      repo_path: "/mnt/vault"
+      password_env: "RESTIC_PASSWORD_DEMO"
+      max_rpo_hours: 24
+      expected_file: "app-data/system-state/verification-key.txt"
