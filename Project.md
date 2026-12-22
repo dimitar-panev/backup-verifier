@@ -99,7 +99,7 @@ You do not need to learn these now. Each one is explained in the week you first 
 
 ## 5. How many things, in total
 
-About 33 tools in 10 groups, plus two repositories: `backup-verifier` for the code and `backup-verifier-gitops` for what should run. That sounds like a lot, but you never meet them all at once. In any week you learn only two or three new things, and each one builds on the last.
+About 33 tools in 10 groups, organized in this repository: application code (`src/`), Helm chart (`charts/`), and GitOps deployment manifests (`gitops/`). That sounds like a lot, but you never meet them all at once. In any week you learn only two or three new things, and each one builds on the last.
 
 ## 6. Timeline
 
@@ -111,7 +111,7 @@ Today is Friday 30 October.
 - **Week 4 (16 to 20 Nov):** PostgreSQL support and integration tests.
 - **Week 5 (23 to 27 Nov):** Kubernetes by hand: cluster, CronJob, Secret, and Volume.
 - **Week 6 (30 Nov to 4 Dec):** Helm, and Terraform if time allows.
-- **Week 7 (7 to 11 Dec):** GitOps with ArgoCD and the second repository.
+- **Week 7 (7 to 11 Dec):** GitOps with ArgoCD and Sealed Secrets (under `gitops/` in this repository).
 - **Week 8 ():** monitoring: Prometheus, Grafana, and Postfix alerts.
 - **Week 9 ():** security hardening: non-root, limits, Sealed Secrets, and scans.
 - **Week 10 (3 Jan):** point it at your real homelab backups (lighter week).
@@ -127,7 +127,7 @@ This is the loop every change goes through, from an idea to a running system and
 
 - **Plan, Code:** you decide what to build, write it, and save it in Git. This is the work you do yourself.
 - **Test, Build:** you push to GitHub, and the robot checks your code, builds the image, scans it, and stores it on Docker Hub. You do not repeat these steps by hand.
-- **Deploy:** ArgoCD sees the new image tag in the gitops repository and updates the cluster.
+- **Deploy:** ArgoCD watches `charts/` and `gitops/` in this repository and automatically syncs changes into the cluster.
 - **Run:** every night the CronJob starts the verifier and checks your backups.
 - **Monitor:** Prometheus and Grafana show the results, and Postfix tells you about failures.
 - **Improve:** a failure, an error, or an idea sends you back to Plan, and the loop repeats.

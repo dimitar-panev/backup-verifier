@@ -16,7 +16,7 @@ The system is intentionally decoupled into **three isolated environments**. The 
 
 ### Built Across Three Layers
 * **The Tool:** A Python 3.12 CLI (`backup-verifier`) built with Typer, Pydantic, and Loguru that runs the 7-step verification pipeline locally or inside a container.
-* **The Automation:** Containerized with Docker, linted/tested/built via GitHub Actions CI/CD, and packaged as a hardened Kubernetes `CronJob` Helm Chart (moving to ArgoCD GitOps).
+* **The Automation:** Containerized with Docker, linted/tested/built via GitHub Actions CI/CD, packaged as a hardened Kubernetes `CronJob` Helm Chart (`charts/backup-verifier`), and synced via ArgoCD GitOps + Sealed Secrets (`gitops/`).
 * **The Eyes (Observability):** Exports verification status, RPO, and RTO metrics to Prometheus & Grafana, with failure alerts routed through Alertmanager and email (Postfix/SMTP).
 
 ---
@@ -137,6 +137,36 @@ kubectl create job --from=cronjob/backup-verifier-job manual-test -n backup-syst
 kubectl logs job/manual-test -n backup-system -f
 ```
 
+### 5. GitOps Deployment with ArgoCD & Sealed Secrets
+ArgoCD `Application` manifests and encrypted `SealedSecret` manifests live under `gitops/`:
+
+```bash
+# Install Sealed Secrets controller (kube-system) and ArgoCD (argocd)
+helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update
+
+helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets \
+  -n kube-system --set fullnameOverride=sealed-secrets-controller --wait
+
+helm upgrade --install argocd argo/argo-cd \
+  -n argocd --create-namespace --set configs.params."server\.insecure"=true --wait
+
+# Encrypt a secret safely for Git (requires `brew install kubeseal`)
+kubectl create secret generic restic-secrets -n backup-verifier \
+  --from-literal=RESTIC_PASSWORD_DEMO="demo123" --dry-run=client -o yaml | \
+  kubeseal --controller-name=sealed-secrets-controller \
+    --controller-namespace=kube-system \
+    --format yaml > gitops/envs/local/restic-sealed-secret.yaml
+
+# Register the ArgoCD Application (syncs charts/backup-verifier + gitops/envs/local)
+kubectl apply -f gitops/apps/backup-verifier-local.yaml
+
+# Access the ArgoCD UI (username: admin)
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo
+kubectl port-forward svc/argocd-server -n argocd 8080:80
+```
+
 ---
 
 ## Tech Stack
@@ -163,6 +193,6 @@ kubectl logs job/manual-test -n backup-system -f
 - [x] Containerization (`Dockerfile`) and GitHub Actions CI/CD pipeline to Docker Hub
 - [x] Hardened Kubernetes `CronJob` manifest
 - [x] Package manifests into a Helm Chart (`charts/backup-verifier`)
-- [ ] GitOps deployment with ArgoCD & Sealed Secrets
+- [x] GitOps deployment with ArgoCD & Sealed Secrets (`gitops/`)
 - [ ] PostgreSQL restore & row-count validation target
 - [ ] Prometheus Pushgateway metrics, Grafana dashboard, and Alertmanager notifications

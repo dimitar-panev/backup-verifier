@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: backup-verifier-prod
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/dimitar-panev/backup-verifier.git
+      targetRevision: main
+      path: charts/backup-verifier
+      helm:
+        releaseName: backup-verifier
+        valueFiles:
+          - values.yaml
+    # Add your production SealedSecret directory once sealed with your prod cluster's key:
+    # - repoURL: https://github.com/dimitar-panev/backup-verifier.git
+    #   targetRevision: main
+    #   path: gitops/envs/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: backup-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
