@@ -1,5 +1,5 @@
 # Use the official, minimal Python 3.12 Debian image
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Install the restic binary via the Linux package manager
 RUN apt-get update && \
