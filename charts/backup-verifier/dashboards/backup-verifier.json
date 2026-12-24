@@ -2,12 +2,12 @@
   "title": "Backup Verifier Overview",
   "uid": "backup-verifier-overview",
   "schemaVersion": 39,
-  "version": 1,
-  "refresh": "1m",
+  "version": 2,
+  "refresh": "30s",
   "tags": ["backup-verifier", "backups", "sre"],
   "timezone": "browser",
   "time": {
-    "from": "now-7d",
+    "from": "now-6h",
     "to": "now"
   },
   "panels": [
@@ -15,18 +15,36 @@
       "id": 1,
       "type": "stat",
       "title": "Backup Verification Status",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
       "targets": [
         {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "backup_verification_status",
+          "instant": true,
           "legendFormat": "{{target}} ({{target_type}})",
           "refId": "A"
         }
       ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background"
+      },
       "fieldConfig": {
         "defaults": {
           "mappings": [
-            { "type": "value", "options": { "0": { "text": "FAILED", "color": "red" }, "1": { "text": "OK", "color": "green" } } }
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "FAILED", "color": "red" },
+                "1": { "text": "OK", "color": "green" }
+              }
+            }
           ],
           "thresholds": {
             "mode": "absolute",
@@ -43,14 +61,26 @@
       "id": 2,
       "type": "stat",
       "title": "Latest RPO (Hours)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 6, "w": 8, "x": 8, "y": 0 },
       "targets": [
         {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "backup_verification_rpo_hours",
+          "instant": true,
           "legendFormat": "{{target}}",
           "refId": "A"
         }
       ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "h",
@@ -71,18 +101,30 @@
       "id": 3,
       "type": "stat",
       "title": "Hours Since Last Successful Verification",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 6, "w": 8, "x": 16, "y": 0 },
       "targets": [
         {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "(time() - backup_verification_last_success_timestamp_seconds) / 3600",
+          "instant": true,
           "legendFormat": "{{target}}",
           "refId": "A"
         }
       ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "h",
-          "decimals": 1,
+          "decimals": 2,
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -99,9 +141,11 @@
       "id": 4,
       "type": "timeseries",
       "title": "RPO Over Time (Hours)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
       "targets": [
         {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "backup_verification_rpo_hours",
           "legendFormat": "{{target}} ({{target_type}})",
           "refId": "A"
@@ -118,9 +162,11 @@
       "id": 5,
       "type": "timeseries",
       "title": "Restore Time / RTO Over Time (Seconds)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
       "targets": [
         {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "backup_verification_rto_seconds",
           "legendFormat": "{{target}} ({{target_type}})",
           "refId": "A"
