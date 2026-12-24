@@ -71,6 +71,18 @@ postgresSandbox:
       cpu: "500m"
       memory: 512Mi
 
+# Observability (Pushgateway + PrometheusRule alerts + Grafana auto-discovered dashboard)
+monitoring:
+  # Set to e.g. "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" to push metrics
+  pushgatewayUrl: ""
+  prometheusRule:
+    enabled: false
+    rpoWarningHours: 24
+    deadManSwitchHours: 26
+    additionalLabels: {}
+  grafanaDashboard:
+    enabled: false
+
 # Rendered into targets.yaml inside the verifier ConfigMap
 config:
   version: "1.0"

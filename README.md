@@ -181,6 +181,26 @@ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.pas
 kubectl port-forward svc/argocd-server -n argocd 8080:80
 ```
 
+### 6. Observability (Pushgateway, Prometheus, Grafana & Alertmanager)
+```bash
+# Install Pushgateway + kube-prometheus-stack into the monitoring namespace
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+
+helm upgrade --install prometheus-pushgateway prometheus-community/prometheus-pushgateway \
+  -n monitoring --create-namespace
+
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  -n monitoring -f monitoring/kube-prometheus-stack-values.yaml
+
+# Enable Pushgateway export, PrometheusRule alerts, and Grafana dashboard in the backup-verifier chart
+helm upgrade --install backup-verifier charts/backup-verifier \
+  -n backup-system \
+  --set monitoring.pushgatewayUrl="http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" \
+  --set monitoring.prometheusRule.enabled=true \
+  --set monitoring.grafanaDashboard.enabled=true
+```
+
 ---
 
 ## Tech Stack
@@ -209,4 +229,4 @@ kubectl port-forward svc/argocd-server -n argocd 8080:80
 - [x] Package manifests into a Helm Chart (`charts/backup-verifier`)
 - [x] GitOps deployment with ArgoCD & Sealed Secrets (`gitops/`)
 - [x] PostgreSQL restore & row-count validation target
-- [ ] Prometheus Pushgateway metrics, Grafana dashboard, and Alertmanager notifications
+- [x] Prometheus Pushgateway metrics, Grafana dashboard, and Alertmanager notifications

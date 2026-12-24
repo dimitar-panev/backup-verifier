@@ -75,6 +75,10 @@ spec:
                   value: /tmp
                 - name: RESTIC_CACHE_DIR
                   value: "{{ .Values.sandboxPath }}/.cache"
+                {{- if .Values.monitoring.pushgatewayUrl }}
+                - name: PUSHGATEWAY_URL
+                  value: {{ .Values.monitoring.pushgatewayUrl | quote }}
+                {{- end }}
                 {{- range .Values.secret.env }}
                 - name: {{ .name }}
                   valueFrom:

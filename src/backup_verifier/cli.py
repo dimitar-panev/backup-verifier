@@ -5,8 +5,9 @@ import typer
 from loguru import logger
 
 from backup_verifier.config import PostgresTarget, ResticTarget, load_config
-from backup_verifier.postgres_verifier import run_postgres_check
-from backup_verifier.verifier import run_restic_check
+from backup_verifier.metrics import VerificationResult, push_verification_metrics
+from backup_verifier.postgres_verifier import verify_postgres
+from backup_verifier.verifier import verify_restic
 
 app = typer.Typer(help="Automated nightly backup verification tool")
 
@@ -25,6 +26,12 @@ def run(
         "-s",
         help="Path to the temporary sandbox restore folder",
     ),
+    pushgateway_url: str | None = typer.Option(
+        None,
+        "--pushgateway-url",
+        envvar="PUSHGATEWAY_URL",
+        help="Optional Prometheus Pushgateway URL for exporting verification metrics",
+    ),
 ):
     """Runs the backup verification pipeline for all targets in the config."""
     logger.info(f"Loading configuration from {config}...")
@@ -41,21 +48,17 @@ def run(
         password = os.environ.get(target.password_env)
         if not password:
             logger.error(f"Environment variable '{target.password_env}' is not set!")
-            success_all = False
-            continue
-
-        if isinstance(target, ResticTarget):
-            success = run_restic_check(
+            result = VerificationResult(success=False)
+        elif isinstance(target, ResticTarget):
+            result = verify_restic(
                 repo_path=target.repo_path,
                 password=password,
                 expected_file=target.expected_file,
                 sandbox_path=sandbox,
                 max_rpo_hours=target.max_rpo_hours,
             )
-            if not success:
-                success_all = False
         elif isinstance(target, PostgresTarget):
-            success = run_postgres_check(
+            result = verify_postgres(
                 backup_path=target.backup_path,
                 password=password,
                 expected_tables=target.expected_tables,
@@ -65,10 +68,19 @@ def run(
                 pg_user=target.pg_user,
                 pg_database=target.pg_database,
             )
-            if not success:
-                success_all = False
         else:
             logger.error(f"Target type '{target.type}' is not supported yet.")
+            result = VerificationResult(success=False)
+
+        if pushgateway_url:
+            push_verification_metrics(
+                pushgateway_url=pushgateway_url,
+                target_name=target.name,
+                target_type=target.type,
+                result=result,
+            )
+
+        if not result.success:
             success_all = False
 
     if not success_all:

@@ -1,0 +1,41 @@
+{{- if .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "backup-verifier.fullname" . }}-alerts
+  labels:
+    {{- include "backup-verifier.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: backup-verifier.rules
+      rules:
+        - alert: BackupVerificationFailed
+          expr: backup_verification_status == 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Backup verification FAILED for {{ "{{" }} $labels.target {{ "}}" }}"
+            description: "The latest verification run for target '{{ "{{" }} $labels.target {{ "}}" }}' ({{ "{{" }} $labels.target_type {{ "}}" }}) failed. Inspect the CronJob logs immediately."
+
+        - alert: BackupRPOExceeded
+          expr: backup_verification_rpo_hours > {{ .Values.monitoring.prometheusRule.rpoWarningHours }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Backup RPO exceeded for {{ "{{" }} $labels.target {{ "}}" }}"
+            description: "Latest backup for '{{ "{{" }} $labels.target {{ "}}" }}' is {{ "{{" }} $value | printf \"%.1f\" {{ "}}" }}h old (threshold: {{ .Values.monitoring.prometheusRule.rpoWarningHours }}h)."
+
+        - alert: BackupVerificationMissing
+          expr: (time() - backup_verification_last_success_timestamp_seconds) > {{ mul .Values.monitoring.prometheusRule.deadManSwitchHours 3600 }}
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "No successful backup verification in >{{ .Values.monitoring.prometheusRule.deadManSwitchHours }}h for {{ "{{" }} $labels.target {{ "}}" }}"
+            description: "Dead-man's switch triggered: target '{{ "{{" }} $labels.target {{ "}}" }}' has not reported a successful verification in over {{ .Values.monitoring.prometheusRule.deadManSwitchHours }} hours. The CronJob or cluster may be broken."
+{{- end }}

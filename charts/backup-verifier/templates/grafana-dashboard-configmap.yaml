@@ -1,0 +1,12 @@
+{{- if .Values.monitoring.grafanaDashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "backup-verifier.fullname" . }}-dashboard
+  labels:
+    {{- include "backup-verifier.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  backup-verifier-overview.json: |
+{{ .Files.Get "dashboards/backup-verifier.json" | indent 4 }}
+{{- end }}

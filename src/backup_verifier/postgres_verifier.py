@@ -12,6 +12,7 @@ from loguru import logger
 from psycopg import sql
 
 from backup_verifier.config import TableExpectation
+from backup_verifier.metrics import VerificationResult
 
 SUPPORTED_SUFFIXES = (".dump", ".sql", ".sql.gz")
 
@@ -190,7 +191,7 @@ def _drop_sandbox_db(
         logger.warning(f"Failed to drop sandbox database '{sandbox_db}': {e}")
 
 
-def run_postgres_check(
+def verify_postgres(
     backup_path: str,
     password: str,
     expected_tables: list[TableExpectation],
@@ -199,9 +200,9 @@ def run_postgres_check(
     pg_port: int = 5432,
     pg_user: str = "postgres",
     pg_database: str = "postgres",
-) -> bool:
+) -> VerificationResult:
     """
-    Executes the 7-step PostgreSQL backup verification pipeline:
+    Executes the 7-step PostgreSQL backup verification pipeline and returns status + RPO/RTO:
     1. Discover newest dump (.dump, .sql, .sql.gz)
     2. Check age (RPO)
     3. Verify file integrity (non-empty, valid archive/gzip/SQL)
@@ -215,6 +216,8 @@ def run_postgres_check(
 
     sandbox_db = f"bv_sandbox_{uuid.uuid4().hex[:8]}"
     sandbox_db_created = False
+    age_hours: float | None = None
+    restore_duration: float | None = None
 
     try:
         # Step 1: Discover newest dump file
@@ -222,7 +225,7 @@ def run_postgres_check(
         backup_file = find_latest_backup(Path(backup_path))
         if backup_file is None:
             logger.error(f"FAILURE: No PostgreSQL backup files found at '{backup_path}'!")
-            return False
+            return VerificationResult(success=False)
 
         mtime = datetime.fromtimestamp(backup_file.stat().st_mtime, tz=UTC)
         logger.info(f"Found latest backup '{backup_file.name}' from {mtime.isoformat()}")
@@ -235,13 +238,13 @@ def run_postgres_check(
                 f"FAILURE: Latest backup is {age_hours:.2f} hours old, "
                 f"exceeding max RPO of {max_rpo_hours} hours!"
             )
-            return False
+            return VerificationResult(success=False, rpo_hours=age_hours)
         logger.info(f"RPO check passed: backup is {age_hours:.2f} hours old.")
 
         # Step 3: Check dump file integrity
         logger.info("Step 3: Checking PostgreSQL dump integrity...")
         if not _check_dump_integrity(backup_file, env):
-            return False
+            return VerificationResult(success=False, rpo_hours=age_hours)
 
         # Step 4 & 6: Create ephemeral sandbox DB, restore dump, measure RTO
         logger.info(
@@ -301,19 +304,23 @@ def run_postgres_check(
                     )
 
         if not all_tables_ok:
-            return False
+            return VerificationResult(
+                success=False, rpo_hours=age_hours, rto_seconds=restore_duration
+            )
 
         # Step 7: Evaluate status -> OK
         logger.info("Step 7: Backup verification status: OK")
-        return True
+        return VerificationResult(success=True, rpo_hours=age_hours, rto_seconds=restore_duration)
 
     except subprocess.CalledProcessError as e:
-        stderr = e.stderr.decode("utf-8", errors="replace") if isinstance(e.stderr, bytes) else e.stderr
+        stderr = (
+            e.stderr.decode("utf-8", errors="replace") if isinstance(e.stderr, bytes) else e.stderr
+        )
         logger.error(f"PostgreSQL command failed: {e.cmd}\nOutput: {stderr}")
-        return False
+        return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
     except Exception as e:  # noqa: BLE001
         logger.error(f"Unexpected error during PostgreSQL verification: {e}")
-        return False
+        return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
     finally:
         if sandbox_db_created:
             _drop_sandbox_db(
@@ -324,3 +331,26 @@ def run_postgres_check(
                 pg_database=pg_database,
                 sandbox_db=sandbox_db,
             )
+
+
+def run_postgres_check(
+    backup_path: str,
+    password: str,
+    expected_tables: list[TableExpectation],
+    max_rpo_hours: int = 24,
+    pg_host: str = "127.0.0.1",
+    pg_port: int = 5432,
+    pg_user: str = "postgres",
+    pg_database: str = "postgres",
+) -> bool:
+    """Boolean wrapper around verify_postgres for callers that only need pass/fail."""
+    return verify_postgres(
+        backup_path=backup_path,
+        password=password,
+        expected_tables=expected_tables,
+        max_rpo_hours=max_rpo_hours,
+        pg_host=pg_host,
+        pg_port=pg_port,
+        pg_user=pg_user,
+        pg_database=pg_database,
+    ).success

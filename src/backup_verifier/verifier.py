@@ -9,6 +9,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from backup_verifier.metrics import VerificationResult
+
 
 def get_restic_path() -> str:
     """Finds the absolute path to the restic binary."""
@@ -29,15 +31,15 @@ def parse_restic_time(timestamp: str) -> datetime:
     return datetime.fromisoformat(normalized)
 
 
-def run_restic_check(
+def verify_restic(
     repo_path: str,
     password: str,
     expected_file: str,
     sandbox_path: Path,
     max_rpo_hours: int = 24,
-) -> bool:
+) -> VerificationResult:
     """
-    Executes the 7-step restic verification process:
+    Executes the 7-step restic verification process and returns status + RPO/RTO metrics:
     1. Find newest backup
     2. Check age (RPO)
     3. Check file integrity
@@ -51,6 +53,8 @@ def run_restic_check(
     env["RESTIC_REPOSITORY"] = repo_path
 
     restic_bin = get_restic_path()
+    age_hours: float | None = None
+    restore_duration: float | None = None
 
     try:
         # Step 1: List snapshots to find the newest
@@ -65,7 +69,7 @@ def run_restic_check(
         snapshots = json.loads(result.stdout)
         if not snapshots:
             logger.error("FAILURE: No snapshots found in repository!")
-            return False
+            return VerificationResult(success=False)
 
         newest_snapshot = snapshots[-1]
         snapshot_id = newest_snapshot["id"][:8]
@@ -81,7 +85,7 @@ def run_restic_check(
                 f"FAILURE: Latest snapshot is {age_hours:.2f} hours old, "
                 f"exceeding max RPO of {max_rpo_hours} hours!"
             )
-            return False
+            return VerificationResult(success=False, rpo_hours=age_hours)
         logger.info(f"RPO check passed: backup is {age_hours:.2f} hours old.")
 
         # Step 3: Check file integrity of the backup
@@ -121,26 +125,43 @@ def run_restic_check(
         target_file = sandbox_path / expected_file
         if not target_file.exists():
             logger.error(f"FAILURE: Expected file '{expected_file}' not found in sandbox at {target_file}!")
-            return False
+            return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
 
         if target_file.stat().st_size == 0:
             logger.error(f"FAILURE: Expected file '{expected_file}' is empty (0 bytes)!")
-            return False
+            return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
 
         content = target_file.read_text().strip()
         if not content:
             logger.error(f"FAILURE: Expected file '{expected_file}' contains only whitespace!")
-            return False
+            return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
 
         logger.info(f"SUCCESS: Found expected file '{expected_file}' with content: '{content}'")
 
         # Step 7: Evaluate status -> OK
         logger.info("Step 7: Backup verification status: OK")
-        return True
+        return VerificationResult(success=True, rpo_hours=age_hours, rto_seconds=restore_duration)
 
     except subprocess.CalledProcessError as e:
         logger.error(f"Command failed: {e.cmd}\nOutput: {e.stderr}")
-        return False
+        return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
     except Exception as e:  # noqa: BLE001
         logger.error(f"Unexpected error during verification: {e}")
-        return False
+        return VerificationResult(success=False, rpo_hours=age_hours, rto_seconds=restore_duration)
+
+
+def run_restic_check(
+    repo_path: str,
+    password: str,
+    expected_file: str,
+    sandbox_path: Path,
+    max_rpo_hours: int = 24,
+) -> bool:
+    """Boolean wrapper around verify_restic for callers that only need pass/fail."""
+    return verify_restic(
+        repo_path=repo_path,
+        password=password,
+        expected_file=expected_file,
+        sandbox_path=sandbox_path,
+        max_rpo_hours=max_rpo_hours,
+    ).success
