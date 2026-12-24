@@ -35,6 +35,13 @@ storage:
     path: "/Users/dpanev/Documents/Code/backup-verifier/k8s-demo-repo"
     type: Directory
 
+monitoring:
+  pushgatewayUrl: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+
 config:
   version: "1.0"
   targets:
