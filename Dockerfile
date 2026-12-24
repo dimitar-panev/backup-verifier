@@ -1,9 +1,9 @@
 # Use the official, minimal Python 3.12 Debian image
 FROM python:3.12-slim
 
-# Install the restic binary via the Linux package manager
+# Install restic and PostgreSQL client tools (psql, pg_restore)
 RUN apt-get update && \
-    apt-get install -y restic && \
+    apt-get install -y --no-install-recommends restic postgresql-client && \
     rm -rf /var/lib/apt/lists/*
 
 # Set the working directory inside the container

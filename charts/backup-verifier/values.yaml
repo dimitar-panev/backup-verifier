@@ -54,6 +54,23 @@ storage:
     type: Directory
   existingClaim: ""
 
+# Optional ephemeral PostgreSQL native sidecar (K8s 1.29+) for validating PostgreSQL dumps.
+# Starts before the verifier container (gated by pg_isready) and stops automatically when the Job exits.
+postgresSandbox:
+  enabled: false
+  image: postgres:16-alpine
+  port: 5432
+  user: postgres
+  database: postgres
+  passwordSecretKey: postgres_password
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "500m"
+      memory: 512Mi
+
 # Rendered into targets.yaml inside the verifier ConfigMap
 config:
   version: "1.0"

@@ -64,6 +64,20 @@ targets:
     password_env: "RESTIC_PASSWORD_PORTAL"
     max_rpo_hours: 24
     expected_file: "app-data/system-state/verification-key.txt"
+
+  - name: "prod_orders_db"
+    type: "postgres"
+    backup_path: "/mnt/nfs_backups/orders_postgres"
+    password_env: "PG_SANDBOX_PASSWORD"
+    max_rpo_hours: 24
+    pg_host: "127.0.0.1"
+    pg_port: 5432
+    pg_user: "postgres"
+    expected_tables:
+      - table: "public.orders"
+        min_rows: 10
+      - table: "customers"
+        min_rows: 1
 ```
 
 ---
@@ -194,5 +208,5 @@ kubectl port-forward svc/argocd-server -n argocd 8080:80
 - [x] Hardened Kubernetes `CronJob` manifest
 - [x] Package manifests into a Helm Chart (`charts/backup-verifier`)
 - [x] GitOps deployment with ArgoCD & Sealed Secrets (`gitops/`)
-- [ ] PostgreSQL restore & row-count validation target
+- [x] PostgreSQL restore & row-count validation target
 - [ ] Prometheus Pushgateway metrics, Grafana dashboard, and Alertmanager notifications

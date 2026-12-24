@@ -21,6 +21,45 @@ spec:
             {{- include "backup-verifier.labels" . | nindent 12 }}
         spec:
           automountServiceAccountToken: false
+          {{- if .Values.postgresSandbox.enabled }}
+          initContainers:
+            - name: postgres-sandbox
+              image: {{ .Values.postgresSandbox.image | quote }}
+              imagePullPolicy: IfNotPresent
+              restartPolicy: Always
+              env:
+                - name: POSTGRES_USER
+                  value: {{ .Values.postgresSandbox.user | quote }}
+                - name: POSTGRES_DB
+                  value: {{ .Values.postgresSandbox.database | quote }}
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "backup-verifier.secretName" $ }}
+                      key: {{ .Values.postgresSandbox.passwordSecretKey }}
+                - name: PGDATA
+                  value: /var/lib/postgresql/data/pgdata
+              ports:
+                - containerPort: {{ .Values.postgresSandbox.port }}
+              startupProbe:
+                exec:
+                  command:
+                    - pg_isready
+                    - -U
+                    - {{ .Values.postgresSandbox.user | quote }}
+                    - -d
+                    - {{ .Values.postgresSandbox.database | quote }}
+                initialDelaySeconds: 2
+                periodSeconds: 2
+                failureThreshold: 30
+              volumeMounts:
+                - name: pg-data
+                  mountPath: /var/lib/postgresql/data
+                - name: pg-run
+                  mountPath: /var/run/postgresql
+              resources:
+                {{- toYaml .Values.postgresSandbox.resources | nindent 16 }}
+          {{- end }}
           containers:
             - name: verifier
               image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -74,3 +113,9 @@ spec:
                 path: {{ .Values.storage.hostPath.path }}
                 type: {{ .Values.storage.hostPath.type }}
               {{- end }}
+            {{- if .Values.postgresSandbox.enabled }}
+            - name: pg-data
+              emptyDir: {}
+            - name: pg-run
+              emptyDir: {}
+            {{- end }}
